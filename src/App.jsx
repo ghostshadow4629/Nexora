@@ -729,7 +729,7 @@ export default function App() {
                 <div className="settings-section">
                   <h3>Profile picture</h3>
 
-                  <div className="settings-avatar">
+                  <div className="settings-avatar" style="display:strech;">
                     {profileImage
                       ? <img src={profileImage} alt="Your profile"/>
                       : <span>{displayName.slice(0, 1).toUpperCase()}</span>}
@@ -740,7 +740,7 @@ export default function App() {
                     <input type="file" accept="image/*" onChange={chooseProfileImage}/>
                   </label>
 
-                  <p className="muted small">Choose an image smaller than 2 MB.</p>
+                  <p className="muted small">Choose an image smaller than 5 MB.</p>
                 </div>
 
                 <div className="settings-section">
