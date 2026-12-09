@@ -729,7 +729,7 @@ export default function App() {
                 <div className="settings-section">
                   <h3>Profile picture</h3>
 
-                  <div className="settings-avatar" style="display:strech;">
+                  <div className="settings-avatar" style="display:flex;">
                     {profileImage
                       ? <img src={profileImage} alt="Your profile"/>
                       : <span>{displayName.slice(0, 1).toUpperCase()}</span>}
