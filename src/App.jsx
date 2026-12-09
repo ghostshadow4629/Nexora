@@ -108,39 +108,39 @@ export default function App() {
   }
 
   function chooseProfileImage(e) {
-  const file = e.target.files?.[0];
-  if (!file) return;
+    const file = e.target.files?.[0];
+    if  (!file) return;
 
-  if (!file.type.startsWith("image/")) {
-    setError("Please select a valid image.");
-    return;
-  }
-
-  // Allow images up to 5 MB
-  if (file.size > 5 * 1024 * 1024) {
-    setError("Image must be smaller than 5 MB.");
-    return;
-  }
-
-  const reader = new FileReader();
-
-  reader.onload = () => {
-    const image = reader.result;
-
-    if (typeof image === "string") {
-      setProfileImage(image);
-      setProfileSaved(false);
-      setError("");
+    if (!file.type.startsWith("image/")) {
+      setError("Please select a valid image.");
+      return;
     }
-  };
+  
+    // Allow images up to 5 MB
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Image must be smaller than 5 MB.");
+      return;
+    }
+  
+    const reader = new FileReader();
+  
+    reader.onload = () => {
+      const image = reader.result;
+  
+      if (typeof image === "string") {
+        setProfileImage(image);
+        setProfileSaved(false);
+        setError("");
+      }
+    };
 
   reader.onerror = () => {
     setError("Unable to read this photo. Please try another one.");
   };
 
   reader.readAsDataURL(file);
-}
-    const reader = new FileReader();
+
+  // const reader = new FileReader();
 
     reader.onload = () => {
       setProfileImage(String(reader.result || ""));
