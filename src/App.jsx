@@ -462,6 +462,7 @@ export default function App() {
                 : page === "assistant" ? "AI Assistant"
                 : page === "notes" ? "My Notes"
                 : page === "music" ? "Music"
+                : page === "tracking" ? "Tracking Workspace"
                 : page === "settings" ? "Profile & Appearance"
                 : "Admin"}
             </b>
