@@ -718,6 +718,9 @@ export default function App() {
               />
             </div>
           )}
+          {page === "tracking" && (
+  <TrackingWorkspace user={user} />
+)}
 
           {page === "settings" && (
             <>
