@@ -530,4 +530,261 @@ body::after {
   object-position: center;
   display: block;
   border-radius: inherit;
+
+/* ==========================================
+   NEXORA — TRACKING WORKSPACE REDESIGN
+   ========================================== */
+
+.tracking-workspace {
+  color: #eee8f6;
+}
+
+.tracking-workspace .page-heading h1 {
+  color: #f4edff;
+  letter-spacing: -1.5px;
+}
+
+.tracking-workspace .page-heading p {
+  color: #aa9db9;
+}
+
+.tracking-workspace .panel {
+  background: linear-gradient(145deg, #21182d, #15101f);
+  border: 1px solid rgba(190,145,232,.17);
+  border-radius: 16px;
+  box-shadow: 0 12px 30px #0002;
+}
+
+.tracking-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 22px;
+  margin-bottom: 18px;
+}
+
+.tracking-status strong {
+  color: #e8dafa;
+  font-size: 15px;
+}
+
+.tracking-status p {
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+/* All tracking buttons */
+.tracking-workspace button {
+  cursor: pointer;
+  transition: .2s ease;
+}
+
+.tracking-workspace .tracking-button,
+.tracking-workspace .tracking-tabs button,
+.tracking-workspace .tracking-entry button,
+.tracking-workspace .tracking-delete {
+  background: #30223f;
+  border: 1px solid #59416d;
+  color: #eadcf7;
+  border-radius: 10px;
+  padding: 11px 16px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.tracking-workspace button:hover {
+  background-color: #49325d;
+  border-color: #a982c7;
+}
+
+.tracking-workspace .tracking-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-bottom: 20px;
+}
+
+.tracking-workspace .tracking-tabs button {
+  background: #1c1627;
+  color: #bbaec9;
+}
+
+.tracking-workspace .tracking-tabs button.active {
+  background: linear-gradient(120deg, #8965a6, #594477);
+  color: white;
+  border-color: #bd9bd9;
+  box-shadow: 0 5px 18px #8d5cb52b;
+}
+
+/* Overview cards */
+.tracking-workspace .tracking-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.tracking-workspace .tracking-stat {
+  padding: 21px;
+  display: grid;
+  gap: 10px;
+}
+
+.tracking-workspace .tracking-stat span {
+  color: #aa9db9;
+  font-size: 12px;
+}
+
+.tracking-workspace .tracking-stat strong {
+  color: #d9b9f3;
+  font-size: 27px;
+}
+
+.tracking-workspace .tracking-panel {
+  padding: 23px;
+  margin-bottom: 16px;
+}
+
+.tracking-workspace .tracking-panel h2 {
+  color: #eee4f8;
+  font-size: 18px;
+  margin: 0 0 17px;
+}
+
+.tracking-workspace .tracking-panel p {
+  color: #b4a9c1;
+  line-height: 1.7;
+  font-size: 13px;
+}
+
+/* Forms and input fields */
+.tracking-workspace .tracking-form {
+  display: grid;
+  gap: 16px;
+  max-width: 720px;
+  margin-bottom: 28px;
+}
+
+.tracking-workspace .tracking-form label {
+  display: grid;
+  gap: 8px;
+  color: #cbbbd9;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.tracking-workspace .tracking-form input,
+.tracking-workspace .tracking-form textarea,
+.tracking-workspace .tracking-form select {
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 14px;
+  border: 1px solid #493653;
+  border-radius: 10px;
+  background: #130f1d;
+  color: #f0eafa;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.tracking-workspace .tracking-form textarea {
+  min-height: 95px;
+  resize: vertical;
+}
+
+.tracking-workspace .tracking-form select {
+  color-scheme: dark;
+}
+
+.tracking-workspace .tracking-form input:focus,
+.tracking-workspace .tracking-form textarea:focus,
+.tracking-workspace .tracking-form select:focus {
+  outline: none;
+  border-color: #b28bd2;
+  box-shadow: 0 0 0 3px #b28bd21f;
+}
+
+.tracking-workspace .tracking-form input::placeholder,
+.tracking-workspace .tracking-form textarea::placeholder {
+  color: #776b84;
+}
+
+.tracking-workspace .tracking-form .primary {
+  justify-self: start;
+  background: linear-gradient(120deg, #9873b4, #685087);
+  border: 1px solid #b18bcf;
+  color: white;
+  border-radius: 10px;
+  padding: 12px 19px;
+  box-shadow: 0 7px 20px #59397738;
+}
+
+/* Activity and device entries */
+.tracking-workspace .tracking-entry {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 16px 0;
+  border-top: 1px solid #ffffff12;
+}
+
+.tracking-workspace .tracking-entry b {
+  color: #eadff4;
+  font-size: 13px;
+}
+
+.tracking-workspace .tracking-entry small {
+  display: block;
+  color: #92849f;
+  font-size: 10px;
+  margin-top: 6px;
+}
+
+.tracking-workspace .tracking-entry p {
+  overflow-wrap: anywhere;
+}
+
+.tracking-workspace .tracking-entry button {
+  flex-shrink: 0;
+  padding: 8px 12px;
+}
+
+.tracking-workspace .tracking-delete {
+  background: #3b1d2c;
+  color: #f0b5c5;
+  border-color: #74364d;
+  margin: 12px 0 0 10px;
+}
+
+.tracking-workspace .tracking-delete:hover {
+  background: #57263d;
+}
+
+/* iPad and mobile layout */
+@media (max-width: 760px) {
+  .tracking-workspace .tracking-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .tracking-status {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .tracking-workspace .tracking-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tracking-workspace .tracking-tabs button {
+    width: 100%;
+  }
+
+  .tracking-workspace .tracking-panel {
+    padding: 17px;
+  }
+}
+
 }
