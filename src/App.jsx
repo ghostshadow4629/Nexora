@@ -381,12 +381,13 @@ export default function App() {
   }
 
   const navItems = [
-    ["overview", "Overview", "grid"],
-    ["assistant", "AI Assistant", "spark"],
-    ["notes", "My Notes", "note"],
-    ["music", "Music", "music"],
-    ["settings", "Profile & Appearance", "settings"]
-  ];
+  ["overview", "Overview", "grid"],
+  ["assistant", "AI Assistant", "spark"],
+  ["notes", "My Notes", "note"],
+  ["music", "Music", "music"],
+  ["tracking", "Tracking Workspace", "users"],
+  ["settings", "Profile & Appearance", "settings"]
+];
 
   return (
     <div className="app-shell" style={{ "--user-accent": accentColor }}>
