@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import TrackingWorkspace from "./TrackingWorkspace";
-
+import DeviceConsent from "./DeviceConsent";
 const API = "/api";
 function Icon({ name }) {
   const paths = {
