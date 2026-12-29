@@ -192,7 +192,7 @@ app.post("/api/devices/register", requireAuth, async (req, res) => {
 // LIST THE SIGNED-IN USER'S OWN DEVICES
 app.get("/api/devices/me", requireAuth, async (req, res) => {
   const result = await pool.query(
-    `SELECT id,device_name,device_type,operating_system,browser,
+    `SELECT id,device_key,device_name,device_type,operating_system,browser,
             consent_at,last_seen,revoked_at
      FROM registered_devices
      WHERE user_id=$1
@@ -235,7 +235,7 @@ app.get("/api/admin/devices", requireAuth, requireAdmin, async (_req, res) => {
   res.json({ devices: result.rows });
 });
 
-// ADMIN: REVOKE A DEVICE REGISTRATION
+// ADMIN: REMOVE A DEVICE REGISTRATION
 app.delete("/api/admin/devices/:id", requireAuth, requireAdmin, async (req, res) => {
   const result = await pool.query(
     `DELETE FROM registered_devices
