@@ -18,6 +18,19 @@ export async function initDb() {
       password_hash TEXT NOT NULL,
       role VARCHAR(20) NOT NULL DEFAULT 'user',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          CREATE TABLE IF NOT EXISTS registered_devices (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      device_key TEXT NOT NULL,
+      device_name VARCHAR(120) NOT NULL,
+      device_type VARCHAR(40) NOT NULL,
+      operating_system VARCHAR(100),
+      browser VARCHAR(100),
+      consent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_seen TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      revoked_at TIMESTAMPTZ,
+      UNIQUE(user_id, device_key)
+    );
     );
     CREATE TABLE IF NOT EXISTS notes (
       id SERIAL PRIMARY KEY,
