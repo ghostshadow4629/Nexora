@@ -386,6 +386,7 @@ export default function App() {
   ["notes", "My Notes", "note"],
   ["music", "Music", "music"],
   ["tracking", "Tracking Workspace", "users"],
+  ["devices", "My Devices", "users"],
   ["settings", "Profile & Appearance", "settings"]
 ];
 
@@ -459,12 +460,13 @@ export default function App() {
             Workspace <span>/</span>
             <b>
               {page === "overview" ? "Overview"
-                : page === "assistant" ? "AI Assistant"
-                : page === "notes" ? "My Notes"
-                : page === "music" ? "Music"
-                : page === "tracking" ? "Tracking Workspace"
-                : page === "settings" ? "Profile & Appearance"
-                : "Admin"}
+  : page === "assistant" ? "AI Assistant"
+  : page === "notes" ? "My Notes"
+  : page === "music" ? "Music"
+  : page === "tracking" ? "Tracking Workspace"
+  : page === "devices" ? "My Devices"
+  : page === "settings" ? "Profile & Appearance"
+  : "Admin"}
             </b>
           </div>
 
@@ -720,6 +722,10 @@ export default function App() {
           )}
           {page === "tracking" && (
   <TrackingWorkspace user={user} />
+)}
+
+{page === "devices" && (
+  <DeviceConsent token={token} />
 )}
 
           {page === "settings" && (
