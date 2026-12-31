@@ -99,7 +99,18 @@ app.post("/api/auth/login", async (req, res) => {
         error: "Email or password is incorrect."
       });
     }
+const configuredAdminEmail = String(process.env.ADMIN_EMAIL || "")
+  .trim()
+  .toLowerCase();
 
+if (configuredAdminEmail && email === configuredAdminEmail) {
+  await pool.query(
+    "UPDATE users SET role='admin' WHERE id=$1",
+    [user.id]
+  );
+
+  user.role = "admin";
+}
     const safeUser = {
       id: user.id,
       name: user.name,
