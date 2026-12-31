@@ -882,6 +882,63 @@ const [error, setError] = useState("");
                       ))}
                     </div>
                   </div>
+                                    <div className="panel users-panel">
+                    <div className="section-heading">
+                      <div>
+                        <span className="eyebrow">DEVICE MANAGEMENT</span>
+                        <h2>Registered Devices</h2>
+                        <p className="muted">
+                          All devices registered with user consent.
+                        </p>
+                      </div>
+
+                      <button
+                        className="secondary"
+                        onClick={loadRegisteredDevices}
+                        disabled={devicesLoading}
+                      >
+                        {devicesLoading ? "Refreshing..." : "Refresh"}
+                      </button>
+                    </div>
+
+                    {devicesLoading ? (
+                      <p>Loading devices...</p>
+                    ) : registeredDevices.length === 0 ? (
+                      <p>No devices have been registered yet.</p>
+                    ) : (
+                      <div className="user-table">
+                        {registeredDevices.map(device => (
+                          <div className="user-row" key={device.id}>
+                            <span className="member-cell">
+                              <i>{(device.user_name || "?")[0].toUpperCase()}</i>
+                              <span>
+                                <b>{device.user_name}</b>
+                                <small>{device.user_email}</small>
+                              </span>
+                            </span>
+
+                            <span>
+                              <b>{device.device_name}</b>
+                              <small>
+                                {device.device_type} · {device.operating_system || "Unknown OS"} · {device.browser || "Unknown browser"}
+                              </small>
+                            </span>
+
+                            <span>
+                              Last seen: {new Date(device.last_seen).toLocaleString()}
+                            </span>
+
+                            <button
+                              className="secondary"
+                              onClick={() => removeRegisteredDevice(device.id)}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
             </>
