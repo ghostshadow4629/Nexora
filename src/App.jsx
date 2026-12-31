@@ -287,7 +287,8 @@ const [error, setError] = useState("");
   } catch (e) {
     setError(e.message);
   }
-}  async function loadRegisteredDevices() {
+} 
+  async function loadRegisteredDevices() {
     setDevicesLoading(true);
 
     try {
