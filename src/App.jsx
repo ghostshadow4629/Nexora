@@ -287,7 +287,34 @@ const [error, setError] = useState("");
   } catch (e) {
     setError(e.message);
   }
-}
+}  async function loadRegisteredDevices() {
+    setDevicesLoading(true);
+
+    try {
+      const data = await request("/admin/devices", token);
+      setRegisteredDevices(data.devices || []);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setDevicesLoading(false);
+    }
+  }
+
+  async function removeRegisteredDevice(id) {
+    if (!window.confirm("Are you sure you want to remove this device registration?")) {
+      return;
+    }
+
+    try {
+      await request(`/admin/devices/${id}`, token, {
+        method: "DELETE"
+      });
+
+      await loadRegisteredDevices();
+    } catch (e) {
+      setError(e.message);
+    }
+  }
   if (!user) {
     return (
       <div className="auth-shell">
