@@ -275,15 +275,19 @@ const [error, setError] = useState("");
   }
 
   async function loadAdmin() {
-    try {
-      const d = await request("/admin/overview", token);
-      setAdmin(d);
-      setPage("admin");
-    } catch (e) {
-      setError(e.message);
-    }
-  }
+  try {
+    const [d, deviceData] = await Promise.all([
+      request("/admin/overview", token),
+      request("/admin/devices", token)
+    ]);
 
+    setAdmin(d);
+    setRegisteredDevices(deviceData.devices || []);
+    setPage("admin");
+  } catch (e) {
+    setError(e.message);
+  }
+}
   if (!user) {
     return (
       <div className="auth-shell">
