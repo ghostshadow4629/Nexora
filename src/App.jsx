@@ -61,7 +61,9 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [busy, setBusy] = useState(false);
   const [admin, setAdmin] = useState(null);
-  const [error, setError] = useState("");
+const [registeredDevices, setRegisteredDevices] = useState([]);
+const [devicesLoading, setDevicesLoading] = useState(false);
+const [error, setError] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
 
   // Profile and appearance settings
