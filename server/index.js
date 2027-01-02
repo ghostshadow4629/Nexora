@@ -1,4 +1,4 @@
-import { randomBytes, createHash } from "crypto";
+
 import "dotenv/config";
 import express from "express";
 import path from "path";
@@ -6,22 +6,19 @@ import { fileURLToPath } from "url";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
+import { randomBytes, createHash } from "crypto";
+
 import { pool, initDb } from "./db.js";
-import { makeToken, requireAuth, requireAdmin } from "./auth.js";
+import {
+  makeToken,
+  requireAuth,
+  requireAdmin
+} from "./auth.js";
 
 const app = express();
 const PORT = process.env.PORT || 10000;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-function hashPairingCode(code) {
-  return createHash("sha256")
-    .update(String(code).trim().toUpperCase())
-    .digest("hex");
-}
 
-const ALLOWED_DEVICE_PERMISSIONS = [
-  "device_info",
-  "connection_status"
-];
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "1mb" }));
 
@@ -32,15 +29,46 @@ app.use("/api/auth", rateLimit({
   legacyHeaders: false
 }));
 
-app.get("/api/health", (_req, res) =>
-  res.json({ ok: true, service: "Nexora" })
-);
+// ======================================================
+// HELPERS
+// ======================================================
 
+function hashPairingCode(code) {
+  return createHash("sha256")
+    .update(String(code).trim().toUpperCase())
+    .digest("hex");
+}
+
+const ALLOWED_DEVICE_PERMISSIONS = [
+  "device_info",
+  "connection_status"
+];
+
+// ======================================================
+// HEALTH CHECK
+// ======================================================
+
+app.get("/api/health", (_req, res) => {
+  res.json({
+    ok: true,
+    service: "Nexora"
+  });
+});
+
+// ======================================================
 // ACCOUNT REGISTRATION
+// ======================================================
+
 app.post("/api/auth/register", async (req, res) => {
   try {
-    const name = String(req.body.name || "").trim().slice(0, 80);
-    const email = String(req.body.email || "").trim().toLowerCase();
+    const name = String(req.body.name || "")
+      .trim()
+      .slice(0, 80);
+
+    const email = String(req.body.email || "")
+      .trim()
+      .toLowerCase();
+
     const password = String(req.body.password || "");
 
     if (
@@ -65,7 +93,12 @@ app.post("/api/auth/register", async (req, res) => {
     }
 
     const hash = await bcrypt.hash(password, 12);
-    const role = process.env.ADMIN_EMAIL?.toLowerCase() === email
+
+    const configuredAdminEmail = String(
+      process.env.ADMIN_EMAIL || ""
+    ).trim().toLowerCase();
+
+    const role = configuredAdminEmail === email
       ? "admin"
       : "user";
 
@@ -82,18 +115,26 @@ app.post("/api/auth/register", async (req, res) => {
       token: makeToken(user),
       user
     });
-  } catch (e) {
-    console.error("register:", e);
+
+  } catch (error) {
+    console.error("Register:", error);
+
     res.status(500).json({
       error: "Could not create account. Please try again."
     });
   }
 });
 
+// ======================================================
 // ACCOUNT LOGIN
+// ======================================================
+
 app.post("/api/auth/login", async (req, res) => {
   try {
-    const email = String(req.body.email || "").trim().toLowerCase();
+    const email = String(req.body.email || "")
+      .trim()
+      .toLowerCase();
+
     const password = String(req.body.password || "");
 
     const result = await pool.query(
@@ -103,23 +144,28 @@ app.post("/api/auth/login", async (req, res) => {
 
     const user = result.rows[0];
 
-    if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    if (
+      !user ||
+      !(await bcrypt.compare(password, user.password_hash))
+    ) {
       return res.status(401).json({
         error: "Email or password is incorrect."
       });
     }
-const configuredAdminEmail = String(process.env.ADMIN_EMAIL || "")
-  .trim()
-  .toLowerCase();
 
-if (configuredAdminEmail && email === configuredAdminEmail) {
-  await pool.query(
-    "UPDATE users SET role='admin' WHERE id=$1",
-    [user.id]
-  );
+    const configuredAdminEmail = String(
+      process.env.ADMIN_EMAIL || ""
+    ).trim().toLowerCase();
 
-  user.role = "admin";
-}
+    if (configuredAdminEmail && email === configuredAdminEmail) {
+      await pool.query(
+        "UPDATE users SET role='admin' WHERE id=$1",
+        [user.id]
+      );
+
+      user.role = "admin";
+    }
+
     const safeUser = {
       id: user.id,
       name: user.name,
@@ -131,36 +177,71 @@ if (configuredAdminEmail && email === configuredAdminEmail) {
       token: makeToken(safeUser),
       user: safeUser
     });
-  } catch (e) {
-    console.error("login:", e);
+
+  } catch (error) {
+    console.error("Login:", error);
+
     res.status(500).json({
       error: "Unable to log in right now."
     });
   }
 });
 
+// ======================================================
 // CURRENT USER
+// ======================================================
+
 app.get("/api/me", requireAuth, async (req, res) => {
-  const r = await pool.query(
-    "SELECT id,name,email,role,created_at FROM users WHERE id=$1",
-    [req.user.id]
-  );
+  try {
+    const result = await pool.query(
+      `SELECT id,name,email,role,created_at
+       FROM users
+       WHERE id=$1`,
+      [req.user.id]
+    );
 
-  if (!r.rowCount) {
-    return res.status(404).json({ error: "Account not found." });
+    if (!result.rowCount) {
+      return res.status(404).json({
+        error: "Account not found."
+      });
+    }
+
+    res.json({
+      user: result.rows[0]
+    });
+
+  } catch (error) {
+    console.error("Current user:", error);
+
+    res.status(500).json({
+      error: "Could not load your account."
+    });
   }
-
-  res.json({ user: r.rows[0] });
 });
 
-// REGISTER A DEVICE — ONLY AFTER USER CONSENT
+// ======================================================
+// EXISTING DEVICE REGISTRATION — USER CONSENT
+// ======================================================
+
 app.post("/api/devices/register", requireAuth, async (req, res) => {
   try {
     const deviceKey = String(req.body.deviceKey || "").trim();
-    const deviceName = String(req.body.deviceName || "").trim().slice(0, 120);
-    const deviceType = String(req.body.deviceType || "").trim().slice(0, 40);
-    const operatingSystem = String(req.body.operatingSystem || "").trim().slice(0, 100);
-    const browser = String(req.body.browser || "").trim().slice(0, 100);
+
+    const deviceName = String(req.body.deviceName || "")
+      .trim()
+      .slice(0, 120);
+
+    const deviceType = String(req.body.deviceType || "")
+      .trim()
+      .slice(0, 40);
+
+    const operatingSystem = String(req.body.operatingSystem || "")
+      .trim()
+      .slice(0, 100);
+
+    const browser = String(req.body.browser || "")
+      .trim()
+      .slice(0, 100);
 
     if (
       deviceKey.length < 16 ||
@@ -186,7 +267,8 @@ app.post("/api/devices/register", requireAuth, async (req, res) => {
          consent_at=NOW(),
          last_seen=NOW(),
          revoked_at=NULL
-       RETURNING id,device_name,device_type,operating_system,browser,consent_at,last_seen`,
+       RETURNING id,device_name,device_type,operating_system,
+                 browser,consent_at,last_seen`,
       [
         req.user.id,
         deviceKey,
@@ -201,109 +283,182 @@ app.post("/api/devices/register", requireAuth, async (req, res) => {
       ok: true,
       device: result.rows[0]
     });
-  } catch (e) {
-    console.error("device registration:", e);
+
+  } catch (error) {
+    console.error("Device registration:", error);
+
     res.status(500).json({
       error: "Could not register this device."
     });
   }
 });
 
-// LIST THE SIGNED-IN USER'S OWN DEVICES
+// ======================================================
+// USER: LIST THEIR OWN REGISTERED DEVICES
+// ======================================================
+
 app.get("/api/devices/me", requireAuth, async (req, res) => {
-  const result = await pool.query(
-    `SELECT id,device_key,device_name,device_type,operating_system,browser,
-            consent_at,last_seen,revoked_at
-     FROM registered_devices
-     WHERE user_id=$1
-     ORDER BY last_seen DESC`,
-    [req.user.id]
-  );
+  try {
+    const result = await pool.query(
+      `SELECT id,device_key,device_name,device_type,
+              operating_system,browser,consent_at,
+              last_seen,revoked_at
+       FROM registered_devices
+       WHERE user_id=$1
+       ORDER BY last_seen DESC`,
+      [req.user.id]
+    );
 
-  res.json({ devices: result.rows });
+    res.json({
+      devices: result.rows
+    });
+
+  } catch (error) {
+    console.error("My devices:", error);
+
+    res.status(500).json({
+      error: "Could not load your devices."
+    });
+  }
 });
 
-// USER WITHDRAWS CONSENT FOR THEIR DEVICE
+// ======================================================
+// USER: WITHDRAW DEVICE CONSENT
+// ======================================================
+
 app.delete("/api/devices/:id", requireAuth, async (req, res) => {
-  const result = await pool.query(
-    `DELETE FROM registered_devices
-     WHERE id=$1 AND user_id=$2
-     RETURNING id`,
-    [req.params.id, req.user.id]
-  );
+  try {
+    const result = await pool.query(
+      `DELETE FROM registered_devices
+       WHERE id=$1 AND user_id=$2
+       RETURNING id`,
+      [req.params.id, req.user.id]
+    );
 
-  if (!result.rowCount) {
-    return res.status(404).json({
-      error: "Device registration not found."
+    if (!result.rowCount) {
+      return res.status(404).json({
+        error: "Device registration not found."
+      });
+    }
+
+    res.json({
+      ok: true
+    });
+
+  } catch (error) {
+    console.error("Device removal:", error);
+
+    res.status(500).json({
+      error: "Could not remove device registration."
     });
   }
-
-  res.json({ ok: true });
 });
 
+// ======================================================
 // ADMIN: VIEW ALL CONSENTED DEVICES
-app.get("/api/admin/devices", requireAuth, requireAdmin, async (_req, res) => {
-  const result = await pool.query(
-    `SELECT d.id,d.device_name,d.device_type,d.operating_system,
-            d.browser,d.consent_at,d.last_seen,d.revoked_at,
-            u.name AS user_name,u.email AS user_email
-     FROM registered_devices d
-     JOIN users u ON u.id=d.user_id
-     ORDER BY d.last_seen DESC`
-  );
+// ======================================================
 
-  res.json({ devices: result.rows });
-});
+app.get(
+  "/api/admin/devices",
+  requireAuth,
+  requireAdmin,
+  async (_req, res) => {
+    try {
+      const result = await pool.query(
+        `SELECT d.id,d.device_name,d.device_type,
+                d.operating_system,d.browser,d.consent_at,
+                d.last_seen,d.revoked_at,
+                u.name AS user_name,
+                u.email AS user_email
+         FROM registered_devices d
+         JOIN users u ON u.id=d.user_id
+         ORDER BY d.last_seen DESC`
+      );
 
-// ADMIN: REMOVE A DEVICE REGISTRATION
-app.delete("/api/admin/devices/:id", requireAuth, requireAdmin, async (req, res) => {
-  const result = await pool.query(
-    `DELETE FROM registered_devices
-     WHERE id=$1
-     RETURNING id`,
-    [req.params.id]
-  );
+      res.json({
+        devices: result.rows
+      });
 
-  if (!result.rowCount) {
-    return res.status(404).json({
-      error: "Device registration not found."
-    });
+    } catch (error) {
+      console.error("Admin devices:", error);
+
+      res.status(500).json({
+        error: "Could not load registered devices."
+      });
+    }
   }
-
-  res.json({ ok: true });
-});
-
-// NOTES
+);
 
 // ======================================================
-// NEXORA CONTROL — SECURE DEVICE PAIRING
+// ADMIN: REMOVE A REGISTERED DEVICE
 // ======================================================
 
-// ADMIN: CREATE A TEMPORARY PAIRING CODE
+app.delete(
+  "/api/admin/devices/:id",
+  requireAuth,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const result = await pool.query(
+        `DELETE FROM registered_devices
+         WHERE id=$1
+         RETURNING id`,
+        [req.params.id]
+      );
+
+      if (!result.rowCount) {
+        return res.status(404).json({
+          error: "Device registration not found."
+        });
+      }
+
+      res.json({
+        ok: true
+      });
+
+    } catch (error) {
+      console.error("Admin device removal:", error);
+
+      res.status(500).json({
+        error: "Could not remove device registration."
+      });
+    }
+  }
+);
+
+// ======================================================
+// NEXORA CONTROL — ADMIN CREATES PAIRING CODE
+// ======================================================
+
 app.post(
   "/api/control/pairings",
   requireAuth,
   requireAdmin,
   async (req, res) => {
     try {
-      const code = randomBytes(8).toString("hex").toUpperCase();
+      const code = randomBytes(8)
+        .toString("hex")
+        .toUpperCase();
+
       const codeHash = hashPairingCode(code);
 
       await pool.query(
         `INSERT INTO control_pairing_codes
-         (code_hash, created_by_admin, expires_at)
-         VALUES ($1, $2, NOW() + INTERVAL '10 minutes')`,
+         (code_hash,created_by_admin,expires_at)
+         VALUES($1,$2,NOW() + INTERVAL '10 minutes')`,
         [codeHash, req.admin.id]
       );
 
       await pool.query(
         `INSERT INTO control_audit_logs
-         (actor_user_id, action, details)
-         VALUES ($1, $2, $3)`,
+         (actor_user_id,action,details)
+         VALUES($1,$2,$3)`,
         [
           req.admin.id,
           "pairing_code_created",
-          JSON.stringify({ expiresInMinutes: 10 })
+          JSON.stringify({
+            expiresInMinutes: 10
+          })
         ]
       );
 
@@ -312,8 +467,10 @@ app.post(
         code,
         expiresInMinutes: 10
       });
+
     } catch (error) {
       console.error("Pairing creation:", error);
+
       res.status(500).json({
         error: "Could not create a pairing code."
       });
@@ -321,7 +478,10 @@ app.post(
   }
 );
 
-// OWNER: PREVIEW A PAIRING INVITATION
+// ======================================================
+// NEXORA CONTROL — OWNER PREVIEWS PAIRING CODE
+// ======================================================
+
 app.get(
   "/api/control/pairings/:code",
   requireAuth,
@@ -338,9 +498,9 @@ app.get(
       }
 
       const result = await pool.query(
-        `SELECT id, expires_at, created_at
+        `SELECT id,expires_at,created_at
          FROM control_pairing_codes
-         WHERE code_hash = $1
+         WHERE code_hash=$1
            AND expires_at > NOW()
            AND claimed_at IS NULL
            AND revoked_at IS NULL`,
@@ -358,8 +518,10 @@ app.get(
         expiresAt: result.rows[0].expires_at,
         permissionsAvailable: ALLOWED_DEVICE_PERMISSIONS
       });
+
     } catch (error) {
       console.error("Pairing preview:", error);
+
       res.status(500).json({
         error: "Could not check this pairing code."
       });
@@ -367,12 +529,15 @@ app.get(
   }
 );
 
-// OWNER: APPROVE PAIRING FROM THEIR SIGNED-IN DEVICE
+// ======================================================
+// NEXORA CONTROL — DEVICE OWNER APPROVES PAIRING
+// ======================================================
+
 app.post(
   "/api/control/pairings/:code/approve",
   requireAuth,
   async (req, res) => {
-    const client = await pool.connect();
+    let client;
 
     try {
       const code = String(req.params.code || "")
@@ -419,12 +584,14 @@ app.post(
         )
       ];
 
+      client = await pool.connect();
+
       await client.query("BEGIN");
 
       const pairing = await client.query(
-        `SELECT id, created_by_admin
+        `SELECT id
          FROM control_pairing_codes
-         WHERE code_hash = $1
+         WHERE code_hash=$1
            AND expires_at > NOW()
            AND claimed_at IS NULL
            AND revoked_at IS NULL
@@ -444,11 +611,11 @@ app.post(
 
       const inserted = await client.query(
         `INSERT INTO control_devices
-         (owner_user_id, pairing_id, device_name, device_type,
-          operating_system, browser, permissions, status, last_seen)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'connected', NOW())
-         RETURNING id, device_name, device_type, operating_system,
-                   browser, permissions, status, paired_at, last_seen`,
+         (owner_user_id,pairing_id,device_name,device_type,
+          operating_system,browser,permissions,status,last_seen)
+         VALUES($1,$2,$3,$4,$5,$6,$7,'connected',NOW())
+         RETURNING id,device_name,device_type,operating_system,
+                   browser,permissions,status,paired_at,last_seen`,
         [
           req.user.id,
           pairingId,
@@ -462,17 +629,17 @@ app.post(
 
       await client.query(
         `UPDATE control_pairing_codes
-         SET claimed_by_user = $1,
-             claimed_at = NOW(),
-             approved_at = NOW()
-         WHERE id = $2`,
+         SET claimed_by_user=$1,
+             claimed_at=NOW(),
+             approved_at=NOW()
+         WHERE id=$2`,
         [req.user.id, pairingId]
       );
 
       await client.query(
         `INSERT INTO control_audit_logs
-         (actor_user_id, device_id, action, details)
-         VALUES ($1, $2, $3, $4)`,
+         (actor_user_id,device_id,action,details)
+         VALUES($1,$2,$3,$4)`,
         [
           req.user.id,
           inserted.rows[0].id,
@@ -487,21 +654,30 @@ app.post(
         ok: true,
         device: inserted.rows[0]
       });
-    } catch (error) {
-      await client.query("ROLLBACK").catch(() => {});
 
-      console.error("Device pairing approval:", error);
+    } catch (error) {
+      if (client) {
+        await client.query("ROLLBACK").catch(() => {});
+      }
+
+      console.error("Pairing approval:", error);
 
       res.status(500).json({
         error: "Could not approve this device pairing."
       });
+
     } finally {
-      client.release();
+      if (client) {
+        client.release();
+      }
     }
   }
 );
 
-// ADMIN: VIEW ALL PAIRED DEVICES
+// ======================================================
+// NEXORA CONTROL — ADMIN VIEWS PAIRED DEVICES
+// ======================================================
+
 app.get(
   "/api/control/devices",
   requireAuth,
@@ -509,20 +685,24 @@ app.get(
   async (_req, res) => {
     try {
       const result = await pool.query(
-        `SELECT d.id, d.owner_user_id, d.device_name,
-                d.device_type, d.operating_system, d.browser,
-                d.status, d.permissions, d.paired_at,
-                d.last_seen, d.revoked_at,
+        `SELECT d.id,d.owner_user_id,d.device_name,
+                d.device_type,d.operating_system,d.browser,
+                d.status,d.permissions,d.paired_at,
+                d.last_seen,d.revoked_at,
                 u.name AS owner_name,
                 u.email AS owner_email
          FROM control_devices d
-         JOIN users u ON u.id = d.owner_user_id
+         JOIN users u ON u.id=d.owner_user_id
          ORDER BY d.paired_at DESC`
       );
 
-      res.json({ devices: result.rows });
+      res.json({
+        devices: result.rows
+      });
+
     } catch (error) {
       console.error("Control devices:", error);
+
       res.status(500).json({
         error: "Could not load paired devices."
       });
@@ -530,7 +710,10 @@ app.get(
   }
 );
 
-// OWNER: REVOKE THEIR OWN DEVICE
+// ======================================================
+// NEXORA CONTROL — OWNER REVOKES THEIR DEVICE
+// ======================================================
+
 app.delete(
   "/api/control/devices/:id",
   requireAuth,
@@ -538,10 +721,10 @@ app.delete(
     try {
       const result = await pool.query(
         `UPDATE control_devices
-         SET status = 'revoked',
-             revoked_at = NOW()
-         WHERE id = $1
-           AND owner_user_id = $2
+         SET status='revoked',
+             revoked_at=NOW()
+         WHERE id=$1
+           AND owner_user_id=$2
            AND status <> 'revoked'
          RETURNING id`,
         [req.params.id, req.user.id]
@@ -555,14 +738,22 @@ app.delete(
 
       await pool.query(
         `INSERT INTO control_audit_logs
-         (actor_user_id, device_id, action)
-         VALUES ($1, $2, $3)`,
-        [req.user.id, result.rows[0].id, "device_access_revoked_by_owner"]
+         (actor_user_id,device_id,action)
+         VALUES($1,$2,$3)`,
+        [
+          req.user.id,
+          result.rows[0].id,
+          "device_access_revoked_by_owner"
+        ]
       );
 
-      res.json({ ok: true });
+      res.json({
+        ok: true
+      });
+
     } catch (error) {
-      console.error("Owner device revocation:", error);
+      console.error("Owner revocation:", error);
+
       res.status(500).json({
         error: "Could not revoke device access."
       });
@@ -570,7 +761,10 @@ app.delete(
   }
 );
 
-// ADMIN: REVOKE A PAIRED DEVICE
+// ======================================================
+// NEXORA CONTROL — ADMIN REVOKES A PAIRED DEVICE
+// ======================================================
+
 app.delete(
   "/api/control/admin/devices/:id",
   requireAuth,
@@ -579,9 +773,9 @@ app.delete(
     try {
       const result = await pool.query(
         `UPDATE control_devices
-         SET status = 'revoked',
-             revoked_at = NOW()
-         WHERE id = $1
+         SET status='revoked',
+             revoked_at=NOW()
+         WHERE id=$1
            AND status <> 'revoked'
          RETURNING id`,
         [req.params.id]
@@ -595,8 +789,8 @@ app.delete(
 
       await pool.query(
         `INSERT INTO control_audit_logs
-         (actor_user_id, device_id, action)
-         VALUES ($1, $2, $3)`,
+         (actor_user_id,device_id,action)
+         VALUES($1,$2,$3)`,
         [
           req.admin.id,
           result.rows[0].id,
@@ -604,9 +798,13 @@ app.delete(
         ]
       );
 
-      res.json({ ok: true });
+      res.json({
+        ok: true
+      });
+
     } catch (error) {
-      console.error("Admin device revocation:", error);
+      console.error("Admin revocation:", error);
+
       res.status(500).json({
         error: "Could not revoke device access."
       });
@@ -614,7 +812,10 @@ app.delete(
   }
 );
 
-// ADMIN: VIEW SECURITY AND PAIRING LOGS
+// ======================================================
+// NEXORA CONTROL — ADMIN SECURITY LOGS
+// ======================================================
+
 app.get(
   "/api/control/logs",
   requireAuth,
@@ -622,20 +823,24 @@ app.get(
   async (_req, res) => {
     try {
       const result = await pool.query(
-        `SELECT l.id, l.action, l.details, l.created_at,
+        `SELECT l.id,l.action,l.details,l.created_at,
                 u.name AS actor_name,
                 u.email AS actor_email,
                 d.device_name
          FROM control_audit_logs l
-         LEFT JOIN users u ON u.id = l.actor_user_id
-         LEFT JOIN control_devices d ON d.id = l.device_id
+         LEFT JOIN users u ON u.id=l.actor_user_id
+         LEFT JOIN control_devices d ON d.id=l.device_id
          ORDER BY l.created_at DESC
          LIMIT 200`
       );
 
-      res.json({ logs: result.rows });
+      res.json({
+        logs: result.rows
+      });
+
     } catch (error) {
       console.error("Control logs:", error);
+
       res.status(500).json({
         error: "Could not load security logs."
       });
@@ -643,70 +848,144 @@ app.get(
   }
 );
 
-app.get("/api/notes", requireAuth, async (req, res) => {
-  const r = await pool.query(
-    `SELECT id,title,body,created_at,updated_at
-     FROM notes WHERE user_id=$1 ORDER BY updated_at DESC`,
-    [req.user.id]
-  );
+// ======================================================
+// NOTES
+// ======================================================
 
-  res.json({ notes: r.rows });
+app.get("/api/notes", requireAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id,title,body,created_at,updated_at
+       FROM notes
+       WHERE user_id=$1
+       ORDER BY updated_at DESC`,
+      [req.user.id]
+    );
+
+    res.json({
+      notes: result.rows
+    });
+
+  } catch (error) {
+    console.error("Notes:", error);
+
+    res.status(500).json({
+      error: "Could not load notes."
+    });
+  }
 });
 
 app.post("/api/notes", requireAuth, async (req, res) => {
-  const title = String(req.body.title || "").trim().slice(0, 160);
-  const body = String(req.body.body || "").slice(0, 20000);
+  try {
+    const title = String(req.body.title || "")
+      .trim()
+      .slice(0, 160);
 
-  if (!title) {
-    return res.status(400).json({
-      error: "A note title is required."
+    const body = String(req.body.body || "")
+      .slice(0, 20000);
+
+    if (!title) {
+      return res.status(400).json({
+        error: "A note title is required."
+      });
+    }
+
+    const result = await pool.query(
+      `INSERT INTO notes(user_id,title,body)
+       VALUES($1,$2,$3)
+       RETURNING id,title,body,created_at,updated_at`,
+      [req.user.id, title, body]
+    );
+
+    res.status(201).json({
+      note: result.rows[0]
+    });
+
+  } catch (error) {
+    console.error("Create note:", error);
+
+    res.status(500).json({
+      error: "Could not create note."
     });
   }
-
-  const r = await pool.query(
-    `INSERT INTO notes(user_id,title,body)
-     VALUES($1,$2,$3)
-     RETURNING id,title,body,created_at,updated_at`,
-    [req.user.id, title, body]
-  );
-
-  res.status(201).json({ note: r.rows[0] });
 });
 
 app.put("/api/notes/:id", requireAuth, async (req, res) => {
-  const title = String(req.body.title || "").trim().slice(0, 160);
-  const body = String(req.body.body || "").slice(0, 20000);
+  try {
+    const title = String(req.body.title || "")
+      .trim()
+      .slice(0, 160);
 
-  const r = await pool.query(
-    `UPDATE notes SET title=$1,body=$2,updated_at=NOW()
-     WHERE id=$3 AND user_id=$4
-     RETURNING id,title,body,created_at,updated_at`,
-    [title, body, req.params.id, req.user.id]
-  );
+    const body = String(req.body.body || "")
+      .slice(0, 20000);
 
-  if (!r.rowCount) {
-    return res.status(404).json({ error: "Note not found." });
+    if (!title) {
+      return res.status(400).json({
+        error: "A note title is required."
+      });
+    }
+
+    const result = await pool.query(
+      `UPDATE notes
+       SET title=$1,body=$2,updated_at=NOW()
+       WHERE id=$3 AND user_id=$4
+       RETURNING id,title,body,created_at,updated_at`,
+      [title, body, req.params.id, req.user.id]
+    );
+
+    if (!result.rowCount) {
+      return res.status(404).json({
+        error: "Note not found."
+      });
+    }
+
+    res.json({
+      note: result.rows[0]
+    });
+
+  } catch (error) {
+    console.error("Update note:", error);
+
+    res.status(500).json({
+      error: "Could not update note."
+    });
   }
-
-  res.json({ note: r.rows[0] });
 });
 
 app.delete("/api/notes/:id", requireAuth, async (req, res) => {
-  const r = await pool.query(
-    "DELETE FROM notes WHERE id=$1 AND user_id=$2",
-    [req.params.id, req.user.id]
-  );
+  try {
+    const result = await pool.query(
+      "DELETE FROM notes WHERE id=$1 AND user_id=$2 RETURNING id",
+      [req.params.id, req.user.id]
+    );
 
-  if (!r.rowCount) {
-    return res.status(404).json({ error: "Note not found." });
+    if (!result.rowCount) {
+      return res.status(404).json({
+        error: "Note not found."
+      });
+    }
+
+    res.json({
+      ok: true
+    });
+
+  } catch (error) {
+    console.error("Delete note:", error);
+
+    res.status(500).json({
+      error: "Could not delete note."
+    });
   }
-
-  res.json({ ok: true });
 });
 
-// AI ASSISTANT
+// ======================================================
+// AI ASSISTANT — OPENROUTER
+// ======================================================
+
 app.post("/api/ai/chat", requireAuth, async (req, res) => {
-  const prompt = String(req.body.message || "").trim().slice(0, 6000);
+  const prompt = String(req.body.message || "")
+    .trim()
+    .slice(0, 6000);
 
   if (!prompt) {
     return res.status(400).json({
@@ -738,7 +1017,10 @@ app.post("/api/ai/chat", requireAuth, async (req, res) => {
               role: "system",
               content: "You are Nexora's helpful, clear and friendly AI assistant."
             },
-            { role: "user", content: prompt }
+            {
+              role: "user",
+              content: prompt
+            }
           ]
         })
       }
@@ -747,10 +1029,14 @@ app.post("/api/ai/chat", requireAuth, async (req, res) => {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error?.message || `AI provider returned ${response.status}`);
+      throw new Error(
+        data.error?.message ||
+        `AI provider returned ${response.status}`
+      );
     }
 
-    const answer = data.choices?.[0]?.message?.content ||
+    const answer =
+      data.choices?.[0]?.message?.content ||
       "I couldn't generate a response.";
 
     await pool.query(
@@ -758,49 +1044,83 @@ app.post("/api/ai/chat", requireAuth, async (req, res) => {
       [req.user.id, prompt, answer]
     );
 
-    res.json({ answer });
-  } catch (e) {
-    console.error("AI:", e.message);
+    res.json({
+      answer
+    });
+
+  } catch (error) {
+    console.error("AI:", error.message);
+
     res.status(502).json({
       error: "The AI service could not respond. Check your API key and try again."
     });
   }
 });
 
+// ======================================================
 // ADMIN OVERVIEW
-app.get("/api/admin/overview", requireAuth, requireAdmin, async (_req, res) => {
-  const [users, notes, chats, latest] = await Promise.all([
-    pool.query("SELECT COUNT(*)::int AS count FROM users"),
-    pool.query("SELECT COUNT(*)::int AS count FROM notes"),
-    pool.query("SELECT COUNT(*)::int AS count FROM chats"),
-    pool.query(
-      `SELECT id,name,email,role,created_at
-       FROM users ORDER BY created_at DESC LIMIT 12`
-    )
-  ]);
+// ======================================================
 
-  res.json({
-    stats: {
-      users: users.rows[0].count,
-      notes: notes.rows[0].count,
-      chats: chats.rows[0].count
-    },
-    latestUsers: latest.rows
-  });
-});
+app.get(
+  "/api/admin/overview",
+  requireAuth,
+  requireAdmin,
+  async (_req, res) => {
+    try {
+      const [users, notes, chats, latest] = await Promise.all([
+        pool.query("SELECT COUNT(*)::int AS count FROM users"),
+        pool.query("SELECT COUNT(*)::int AS count FROM notes"),
+        pool.query("SELECT COUNT(*)::int AS count FROM chats"),
+        pool.query(
+          `SELECT id,name,email,role,created_at
+           FROM users
+           ORDER BY created_at DESC
+           LIMIT 12`
+        )
+      ]);
 
+      res.json({
+        stats: {
+          users: users.rows[0].count,
+          notes: notes.rows[0].count,
+          chats: chats.rows[0].count
+        },
+        latestUsers: latest.rows
+      });
+
+    } catch (error) {
+      console.error("Admin overview:", error);
+
+      res.status(500).json({
+        error: "Could not load admin overview."
+      });
+    }
+  }
+);
+
+// ======================================================
 // FRONTEND
+// ======================================================
+
 app.use(express.static(path.join(__dirname, "../dist")));
 
 app.get("*", (req, res) => {
-  res.sendFile(path.join(__dirname, "../dist/index.html"));
+  res.sendFile(
+    path.join(__dirname, "../dist/index.html")
+  );
 });
+
+// ======================================================
+// START SERVER
+// ======================================================
 
 initDb()
   .then(() => {
-    app.listen(PORT, () => console.log(`Nexora listening on ${PORT}`));
+    app.listen(PORT, () => {
+      console.log(`Nexora listening on ${PORT}`);
+    });
   })
-  .catch(e => {
-    console.error("Database initialization failed:", e);
+  .catch(error => {
+    console.error("Database initialization failed:", error);
     process.exit(1);
   });
