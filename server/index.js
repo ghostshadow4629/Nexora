@@ -274,6 +274,375 @@ app.delete("/api/admin/devices/:id", requireAuth, requireAdmin, async (req, res)
 });
 
 // NOTES
+
+// ======================================================
+// NEXORA CONTROL — SECURE DEVICE PAIRING
+// ======================================================
+
+// ADMIN: CREATE A TEMPORARY PAIRING CODE
+app.post(
+  "/api/control/pairings",
+  requireAuth,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const code = randomBytes(8).toString("hex").toUpperCase();
+      const codeHash = hashPairingCode(code);
+
+      await pool.query(
+        `INSERT INTO control_pairing_codes
+         (code_hash, created_by_admin, expires_at)
+         VALUES ($1, $2, NOW() + INTERVAL '10 minutes')`,
+        [codeHash, req.admin.id]
+      );
+
+      await pool.query(
+        `INSERT INTO control_audit_logs
+         (actor_user_id, action, details)
+         VALUES ($1, $2, $3)`,
+        [
+          req.admin.id,
+          "pairing_code_created",
+          JSON.stringify({ expiresInMinutes: 10 })
+        ]
+      );
+
+      res.status(201).json({
+        ok: true,
+        code,
+        expiresInMinutes: 10
+      });
+    } catch (error) {
+      console.error("Pairing creation:", error);
+      res.status(500).json({
+        error: "Could not create a pairing code."
+      });
+    }
+  }
+);
+
+// OWNER: PREVIEW A PAIRING INVITATION
+app.get(
+  "/api/control/pairings/:code",
+  requireAuth,
+  async (req, res) => {
+    try {
+      const code = String(req.params.code || "")
+        .trim()
+        .toUpperCase();
+
+      if (!/^[A-F0-9]{16}$/.test(code)) {
+        return res.status(400).json({
+          error: "Invalid pairing code."
+        });
+      }
+
+      const result = await pool.query(
+        `SELECT id, expires_at, created_at
+         FROM control_pairing_codes
+         WHERE code_hash = $1
+           AND expires_at > NOW()
+           AND claimed_at IS NULL
+           AND revoked_at IS NULL`,
+        [hashPairingCode(code)]
+      );
+
+      if (!result.rowCount) {
+        return res.status(404).json({
+          error: "This pairing code is invalid, expired or already used."
+        });
+      }
+
+      res.json({
+        valid: true,
+        expiresAt: result.rows[0].expires_at,
+        permissionsAvailable: ALLOWED_DEVICE_PERMISSIONS
+      });
+    } catch (error) {
+      console.error("Pairing preview:", error);
+      res.status(500).json({
+        error: "Could not check this pairing code."
+      });
+    }
+  }
+);
+
+// OWNER: APPROVE PAIRING FROM THEIR SIGNED-IN DEVICE
+app.post(
+  "/api/control/pairings/:code/approve",
+  requireAuth,
+  async (req, res) => {
+    const client = await pool.connect();
+
+    try {
+      const code = String(req.params.code || "")
+        .trim()
+        .toUpperCase();
+
+      if (!/^[A-F0-9]{16}$/.test(code)) {
+        return res.status(400).json({
+          error: "Invalid pairing code."
+        });
+      }
+
+      const deviceName = String(req.body.deviceName || "")
+        .trim()
+        .slice(0, 120);
+
+      const deviceType = String(req.body.deviceType || "")
+        .trim()
+        .slice(0, 40);
+
+      const operatingSystem = String(req.body.operatingSystem || "")
+        .trim()
+        .slice(0, 100);
+
+      const browser = String(req.body.browser || "")
+        .trim()
+        .slice(0, 100);
+
+      if (!deviceName || !deviceType) {
+        return res.status(400).json({
+          error: "Device name and type are required."
+        });
+      }
+
+      const requested = Array.isArray(req.body.permissions)
+        ? req.body.permissions
+        : [];
+
+      const permissions = [
+        ...new Set(
+          requested.filter(permission =>
+            ALLOWED_DEVICE_PERMISSIONS.includes(permission)
+          )
+        )
+      ];
+
+      await client.query("BEGIN");
+
+      const pairing = await client.query(
+        `SELECT id, created_by_admin
+         FROM control_pairing_codes
+         WHERE code_hash = $1
+           AND expires_at > NOW()
+           AND claimed_at IS NULL
+           AND revoked_at IS NULL
+         FOR UPDATE`,
+        [hashPairingCode(code)]
+      );
+
+      if (!pairing.rowCount) {
+        await client.query("ROLLBACK");
+
+        return res.status(404).json({
+          error: "This pairing code is invalid, expired or already used."
+        });
+      }
+
+      const pairingId = pairing.rows[0].id;
+
+      const inserted = await client.query(
+        `INSERT INTO control_devices
+         (owner_user_id, pairing_id, device_name, device_type,
+          operating_system, browser, permissions, status, last_seen)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'connected', NOW())
+         RETURNING id, device_name, device_type, operating_system,
+                   browser, permissions, status, paired_at, last_seen`,
+        [
+          req.user.id,
+          pairingId,
+          deviceName,
+          deviceType,
+          operatingSystem,
+          browser,
+          JSON.stringify(permissions)
+        ]
+      );
+
+      await client.query(
+        `UPDATE control_pairing_codes
+         SET claimed_by_user = $1,
+             claimed_at = NOW(),
+             approved_at = NOW()
+         WHERE id = $2`,
+        [req.user.id, pairingId]
+      );
+
+      await client.query(
+        `INSERT INTO control_audit_logs
+         (actor_user_id, device_id, action, details)
+         VALUES ($1, $2, $3, $4)`,
+        [
+          req.user.id,
+          inserted.rows[0].id,
+          "device_pairing_approved",
+          JSON.stringify({ permissions })
+        ]
+      );
+
+      await client.query("COMMIT");
+
+      res.status(201).json({
+        ok: true,
+        device: inserted.rows[0]
+      });
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+
+      console.error("Device pairing approval:", error);
+
+      res.status(500).json({
+        error: "Could not approve this device pairing."
+      });
+    } finally {
+      client.release();
+    }
+  }
+);
+
+// ADMIN: VIEW ALL PAIRED DEVICES
+app.get(
+  "/api/control/devices",
+  requireAuth,
+  requireAdmin,
+  async (_req, res) => {
+    try {
+      const result = await pool.query(
+        `SELECT d.id, d.owner_user_id, d.device_name,
+                d.device_type, d.operating_system, d.browser,
+                d.status, d.permissions, d.paired_at,
+                d.last_seen, d.revoked_at,
+                u.name AS owner_name,
+                u.email AS owner_email
+         FROM control_devices d
+         JOIN users u ON u.id = d.owner_user_id
+         ORDER BY d.paired_at DESC`
+      );
+
+      res.json({ devices: result.rows });
+    } catch (error) {
+      console.error("Control devices:", error);
+      res.status(500).json({
+        error: "Could not load paired devices."
+      });
+    }
+  }
+);
+
+// OWNER: REVOKE THEIR OWN DEVICE
+app.delete(
+  "/api/control/devices/:id",
+  requireAuth,
+  async (req, res) => {
+    try {
+      const result = await pool.query(
+        `UPDATE control_devices
+         SET status = 'revoked',
+             revoked_at = NOW()
+         WHERE id = $1
+           AND owner_user_id = $2
+           AND status <> 'revoked'
+         RETURNING id`,
+        [req.params.id, req.user.id]
+      );
+
+      if (!result.rowCount) {
+        return res.status(404).json({
+          error: "Paired device not found."
+        });
+      }
+
+      await pool.query(
+        `INSERT INTO control_audit_logs
+         (actor_user_id, device_id, action)
+         VALUES ($1, $2, $3)`,
+        [req.user.id, result.rows[0].id, "device_access_revoked_by_owner"]
+      );
+
+      res.json({ ok: true });
+    } catch (error) {
+      console.error("Owner device revocation:", error);
+      res.status(500).json({
+        error: "Could not revoke device access."
+      });
+    }
+  }
+);
+
+// ADMIN: REVOKE A PAIRED DEVICE
+app.delete(
+  "/api/control/admin/devices/:id",
+  requireAuth,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const result = await pool.query(
+        `UPDATE control_devices
+         SET status = 'revoked',
+             revoked_at = NOW()
+         WHERE id = $1
+           AND status <> 'revoked'
+         RETURNING id`,
+        [req.params.id]
+      );
+
+      if (!result.rowCount) {
+        return res.status(404).json({
+          error: "Paired device not found."
+        });
+      }
+
+      await pool.query(
+        `INSERT INTO control_audit_logs
+         (actor_user_id, device_id, action)
+         VALUES ($1, $2, $3)`,
+        [
+          req.admin.id,
+          result.rows[0].id,
+          "device_access_revoked_by_admin"
+        ]
+      );
+
+      res.json({ ok: true });
+    } catch (error) {
+      console.error("Admin device revocation:", error);
+      res.status(500).json({
+        error: "Could not revoke device access."
+      });
+    }
+  }
+);
+
+// ADMIN: VIEW SECURITY AND PAIRING LOGS
+app.get(
+  "/api/control/logs",
+  requireAuth,
+  requireAdmin,
+  async (_req, res) => {
+    try {
+      const result = await pool.query(
+        `SELECT l.id, l.action, l.details, l.created_at,
+                u.name AS actor_name,
+                u.email AS actor_email,
+                d.device_name
+         FROM control_audit_logs l
+         LEFT JOIN users u ON u.id = l.actor_user_id
+         LEFT JOIN control_devices d ON d.id = l.device_id
+         ORDER BY l.created_at DESC
+         LIMIT 200`
+      );
+
+      res.json({ logs: result.rows });
+    } catch (error) {
+      console.error("Control logs:", error);
+      res.status(500).json({
+        error: "Could not load security logs."
+      });
+    }
+  }
+);
+
 app.get("/api/notes", requireAuth, async (req, res) => {
   const r = await pool.query(
     `SELECT id,title,body,created_at,updated_at
