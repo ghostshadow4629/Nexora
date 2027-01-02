@@ -12,7 +12,16 @@ import { makeToken, requireAuth, requireAdmin } from "./auth.js";
 const app = express();
 const PORT = process.env.PORT || 10000;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+function hashPairingCode(code) {
+  return createHash("sha256")
+    .update(String(code).trim().toUpperCase())
+    .digest("hex");
+}
 
+const ALLOWED_DEVICE_PERMISSIONS = [
+  "device_info",
+  "connection_status"
+];
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "1mb" }));
 
